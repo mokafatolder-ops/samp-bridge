@@ -8,11 +8,11 @@ app.use(express.json());
 
 const HOST = "5.57.34.20";
 const PORT = 7788;
+const QUERY_PORT = 7789;
 
 function queryServer() {
   return new Promise((resolve, reject) => {
     const sock = dgram.createSocket("udp4");
-    // پکت استاندارد SA-MP Query: 'SAMP' + IP + Port + 'i'
     const ipParts = HOST.split(".").map(Number);
     const buf = Buffer.alloc(11);
     buf.write("SAMP", 0, "ascii");
@@ -20,14 +20,14 @@ function queryServer() {
     buf[5] = ipParts[1];
     buf[6] = ipParts[2];
     buf[7] = ipParts[3];
-    buf.writeUInt16LE(PORT, 8);
-    buf[10] = 0x69; // 'i' = info packet
+    buf.writeUInt16LE(PORT, 8); // پورت داخل پکت همون پورت سروره
+    buf[10] = 0x69;
 
     sock.on("error", (e) => { sock.close(); reject(e); });
     sock.on("message", (msg) => {
       sock.close();
       try {
-        let o = 11; // skip header
+        let o = 11;
         const readStr = () => {
           const end = msg.indexOf(0, o);
           const s = msg.slice(o, end).toString("utf8");
@@ -54,7 +54,7 @@ function queryServer() {
       }
     });
 
-    sock.send(buf, PORT, HOST, (err) => { if (err) reject(err); });
+    sock.send(buf, QUERY_PORT, HOST, (err) => { if (err) reject(err); });
     setTimeout(() => { sock.close(); reject(new Error("Timeout")); }, 5000);
   });
 }
@@ -68,7 +68,7 @@ function queryPlayers() {
     buf[4] = ipParts[0]; buf[5] = ipParts[1];
     buf[6] = ipParts[2]; buf[7] = ipParts[3];
     buf.writeUInt16LE(PORT, 8);
-    buf[10] = 0x64; // 'd' = detailed players packet
+    buf[10] = 0x64;
 
     sock.on("error", (e) => { sock.close(); reject(e); });
     sock.on("message", (msg) => {
@@ -92,7 +92,7 @@ function queryPlayers() {
       }
     });
 
-    sock.send(buf, PORT, HOST, (err) => { if (err) reject(err); });
+    sock.send(buf, QUERY_PORT, HOST, (err) => { if (err) reject(err); });
     setTimeout(() => { sock.close(); reject(new Error("Timeout")); }, 5000);
   });
 }
