@@ -41,9 +41,7 @@ function queryServer() {
       sock.close();
       try {
         const strings = extractStrings(msg);
-        // پیدا کردن تعداد بازیکنان: بایت‌های 12-13 و 14-15 معمولاً
         let players = 0, maxPlayers = 0, passworded = false;
-        // تلاش برای خواندن از آفست استاندارد 12
         for (let off = 11; off <= 16; off++) {
           if (off + 5 < msg.length) {
             const p = msg.readUInt16LE(off + 1);
@@ -58,9 +56,9 @@ function queryServer() {
         }
         resolve({
           online: true,
-          hostname: strings[0] || "?",
-          gamemode: strings[1] || "?",
-          language: strings[2] || "?",
+          hostname: strings[1] || "?",
+          gamemode: strings[2] || "?",
+          language: strings[3] || "?",
           players, maxPlayers, passworded,
           allStrings: strings,
           rawLength: msg.length,
@@ -91,9 +89,7 @@ function queryPlayers() {
     sock.on("message", (msg) => {
       sock.close();
       try {
-        // پیدا کردن تعداد بازیکنان از انتهای هدر
         let o = 11;
-        // اگر opcode 0x64 بود
         if (msg[o] === 0x64) o++;
         const count = msg.readUInt16LE(o); o += 2;
         const players = [];
