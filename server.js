@@ -9,48 +9,108 @@ app.use(express.json());
 const HOST = "5.57.34.20";
 const PORT = 7788;
 
-function rconSend(password, command) {
+function queryServer() {
   return new Promise((resolve, reject) => {
     const sock = dgram.createSocket("udp4");
-    const buf = Buffer.alloc(4 + 4 + password.length + 1 + command.length + 1);
-    let o = 0;
-    buf.writeUInt32LE(0xAAAAAAAA, o); o += 4;
-    buf.writeUInt32LE(0x69696969, o); o += 4;
-    buf.write(password, o, "ascii"); o += password.length + 1;
-    buf.write(command, o, "ascii"); o += command.length + 1;
+    // پکت استاندارد SA-MP Query: 'SAMP' + IP + Port + 'i'
+    const ipParts = HOST.split(".").map(Number);
+    const buf = Buffer.alloc(11);
+    buf.write("SAMP", 0, "ascii");
+    buf[4] = ipParts[0];
+    buf[5] = ipParts[1];
+    buf[6] = ipParts[2];
+    buf[7] = ipParts[3];
+    buf.writeUInt16LE(PORT, 8);
+    buf[10] = 0x69; // 'i' = info packet
 
-    sock.send(buf, PORT, HOST, err => { if (err) reject(err); });
-    sock.on("message", msg => {
-      const resp = msg.slice(12, msg.length - 2).toString("ascii");
+    sock.on("error", (e) => { sock.close(); reject(e); });
+    sock.on("message", (msg) => {
       sock.close();
-      resolve(resp);
+      try {
+        let o = 11; // skip header
+        const readStr = () => {
+          const end = msg.indexOf(0, o);
+          const s = msg.slice(o, end).toString("utf8");
+          o = end + 1;
+          return s;
+        };
+        const passworded = msg[o++];
+        const players = msg.readUInt16LE(o); o += 2;
+        const maxPlayers = msg.readUInt16LE(o); o += 2;
+        const hostname = readStr();
+        const gamemode = readStr();
+        const language = readStr();
+        resolve({
+          online: true,
+          hostname,
+          gamemode,
+          language,
+          players,
+          maxPlayers,
+          passworded: !!passworded
+        });
+      } catch (err) {
+        reject(new Error("Parse error"));
+      }
     });
-    setTimeout(() => { sock.close(); reject(new Error("timeout")); }, 4000);
+
+    sock.send(buf, PORT, HOST, (err) => { if (err) reject(err); });
+    setTimeout(() => { sock.close(); reject(new Error("Timeout")); }, 5000);
   });
 }
 
-app.get("/", (req, res) => res.send("SA-MP Bridge is running ✅"));
+function queryPlayers() {
+  return new Promise((resolve, reject) => {
+    const sock = dgram.createSocket("udp4");
+    const ipParts = HOST.split(".").map(Number);
+    const buf = Buffer.alloc(11);
+    buf.write("SAMP", 0, "ascii");
+    buf[4] = ipParts[0]; buf[5] = ipParts[1];
+    buf[6] = ipParts[2]; buf[7] = ipParts[3];
+    buf.writeUInt16LE(PORT, 8);
+    buf[10] = 0x64; // 'd' = detailed players packet
 
-app.post("/rcon", async (req, res) => {
+    sock.on("error", (e) => { sock.close(); reject(e); });
+    sock.on("message", (msg) => {
+      sock.close();
+      try {
+        let o = 11;
+        const count = msg.readUInt16LE(o); o += 2;
+        const players = [];
+        for (let i = 0; i < count; i++) {
+          const id = msg[o++];
+          const nameEnd = msg.indexOf(0, o);
+          const name = msg.slice(o, nameEnd).toString("utf8");
+          o = nameEnd + 1;
+          const score = msg.readInt32LE(o); o += 4;
+          const ping = msg.readUInt32LE(o); o += 4;
+          players.push({ id, name, score, ping });
+        }
+        resolve(players);
+      } catch (err) {
+        reject(new Error("Parse error"));
+      }
+    });
+
+    sock.send(buf, PORT, HOST, (err) => { if (err) reject(err); });
+    setTimeout(() => { sock.close(); reject(new Error("Timeout")); }, 5000);
+  });
+}
+
+app.get("/", (req, res) => res.send("SA-MP Query Bridge is running ✅"));
+
+app.get("/status", async (req, res) => {
   try {
-    const { password, command } = req.body;
-    if (!password || !command) return res.status(400).json({ error: "password/command required" });
-    const response = await rconSend(password, command);
-    res.json({ ok: true, response });
+    const info = await queryServer();
+    res.json({ ok: true, info });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
 });
 
-app.post("/players", async (req, res) => {
+app.get("/players", async (req, res) => {
   try {
-    const { password } = req.body;
-    const response = await rconSend(password, "players");
-    const lines = response.split("\n").slice(1).filter(Boolean);
-    const players = lines.map(l => {
-      const m = l.match(/^(\d+)\s+(\S+)\s+(\d+)/);
-      return m ? { id: m[1], name: m[2], ping: m[3] } : null;
-    }).filter(Boolean);
+    const players = await queryPlayers();
     res.json({ ok: true, players });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -58,4 +118,4 @@ app.post("/players", async (req, res) => {
 });
 
 const port = process.env.PORT || 3000;
-app.listen(port, () => console.log("Bridge on port " + port));
+app.listen(port, () => console.log("Query Bridge on port " + port));
