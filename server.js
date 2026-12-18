@@ -8,7 +8,7 @@ app.use(express.json());
 
 const HOST = "5.57.34.20";
 const PORT = 7788;
-const QUERY_PORT = 7789;
+const QUERY_PORT = 7788;
 
 function queryServer() {
   return new Promise((resolve, reject) => {
@@ -20,7 +20,7 @@ function queryServer() {
     buf[5] = ipParts[1];
     buf[6] = ipParts[2];
     buf[7] = ipParts[3];
-    buf.writeUInt16LE(PORT, 8); // پورت داخل پکت همون پورت سروره
+    buf.writeUInt16LE(PORT, 8);
     buf[10] = 0x69;
 
     sock.on("error", (e) => { sock.close(); reject(e); });
